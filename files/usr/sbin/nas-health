@@ -41,14 +41,12 @@ st=/tmp/.nas-oom; n=$(dmesg | grep -c 'invoked oom-killer'); o=$(cat $st 2>/dev/
 [ "$n" -gt "$o" ] && bad "out of memory: $((n-o)) program(s) killed since last check ($(dmesg | sed -n 's/.*Killed process [0-9]* (\([^)]*\)).*/\1/p' | tail -3 | tr '\n' ' '))"
 echo "$n" > $st
 
+# apps switched on in their settings must be running (syncthing/opencloud are started by nas-apps, not rc.d)
 for svc in opencloud imagor syncthing samba4; do
 	[ -x /etc/init.d/$svc ] || continue
-	/etc/init.d/$svc enabled || continue
 	case $svc in
-		opencloud) [ "$(uci -q get opencloud.opencloud.enabled)" = 1 ] || continue; p=opencloud ;;
-		imagor) [ "$(uci -q get imagor.imagor.enabled)" = 1 ] || continue; p=imagor ;;
-		syncthing) [ "$(uci -q get syncthing.syncthing.enabled)" = 1 ] || continue; p=syncthing ;;
-		samba4) p=smbd ;;
+		samba4) /etc/init.d/samba4 enabled || continue; p=smbd ;;
+		*) [ "$(uci -q get $svc.$svc.enabled)" = 1 ] || continue; p=$svc ;;
 	esac
 	pidof $p >/dev/null || bad "$svc is not running"
 done
