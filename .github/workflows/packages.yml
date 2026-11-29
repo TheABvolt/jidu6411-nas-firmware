@@ -16,7 +16,7 @@ jobs:
           base=https://downloads.openwrt.org/snapshots/targets/armsr/armv8
           f=$(curl -s $base/sha256sums | awk '/openwrt-sdk-.*\.tar\.zst/ {print $2}' | tr -d '*')
           curl -sSLO $base/$f && curl -s $base/sha256sums | grep "$f" | sed 's/\*//' | sha256sum -c -
-          tar --zstd -xf $f && mv openwrt-sdk-* sdk
+          tar --zstd -xf $f && rm $f && mv openwrt-sdk-*/ sdk
       - name: Feeds
         run: |
           cd sdk
