@@ -1,0 +1,41 @@
+name: packages
+# Quick check (~30 min) that our feed's packages compile, using the official armsr/armv8 snapshot SDK.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: kit }
+      - name: SDK
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential gawk gettext libncurses-dev python3-setuptools rsync unzip zstd file meson ninja-build
+          base=https://downloads.openwrt.org/snapshots/targets/armsr/armv8
+          f=$(curl -s $base/sha256sums | awk '/openwrt-sdk-.*\.tar\.zst/ {print $2}' | tr -d '*')
+          curl -sSLO $base/$f && curl -s $base/sha256sums | grep "$f" | sed 's/\*//' | sha256sum -c -
+          tar --zstd -xf $f && mv openwrt-sdk-* sdk
+      - name: Feeds
+        run: |
+          cd sdk
+          { echo "src-link nas $GITHUB_WORKSPACE/kit/feed"; grep -E '^src-git (base|packages) ' feeds.conf.default; } > feeds.conf
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a -p nas
+          ./scripts/feeds install golang syncthing
+          make defconfig
+      - name: Build
+        run: |
+          cd sdk
+          make package/imagor/compile -j$(nproc) || make package/imagor/compile -j1 V=s
+      - name: Check
+        run: |
+          cd sdk; ls -la bin/packages/*/nas/
+          mkdir x && cd x && for f in ../bin/packages/*/nas/imagor-*.apk; do tar -xzf $f 2>/dev/null || true; done; ls -R | head -40
+          file usr/bin/imagor || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-packages
+          path: sdk/bin/packages/*/nas/*
+          retention-days: 7

@@ -1,0 +1,9 @@
+#!/bin/sh
+# opencloud-run <bin> <base>: load the env files, then run the server (procd starts this as the opencloud user)
+set -a
+. /etc/opencloud/defaults.env
+[ -f /etc/opencloud/site.env ] && . /etc/opencloud/site.env
+OC_BASE_DATA_PATH="$2/data"
+OC_CONFIG_DIR="$2/config"
+set +a
+exec "$1" server

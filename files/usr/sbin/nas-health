@@ -1,0 +1,56 @@
+#!/bin/sh
+# nas-health: silent when fine; one alert per problem: drive missing, disk nearly full, USB link slower than
+# usb_min (480 = USB 2), SMART failing, snapshot late, out-of-memory kills, an enabled service not running.
+. /lib/functions.sh
+config_load nas
+config_get_bool en health enabled 0; [ "$en" = 1 ] || { [ "$1" = -f ] || exit 0; }
+config_get full health full_pct 90
+config_get usbmin health usb_min 5000
+config_get maxage health snapshot_max_age_h 36
+problems=0; bad() { nas-alert "$*"; problems=$((problems+1)); }
+
+chk_drive() { grep -q " $1 " /proc/mounts || bad "drive missing: $1 not mounted"; }
+config_list_foreach health drive chk_drive
+
+for m in $(awk '$1 ~ /^\/dev\/sd/ {print $2}' /proc/mounts); do
+	p=$(df -P "$m" | awk 'NR==2 {sub("%","",$5); print $5}')
+	[ -n "$p" ] && [ "$p" -ge "$full" ] && bad "disk ${p}% full: $m"
+done
+
+for b in /sys/block/sd*; do
+	[ -e "$b" ] || continue
+	d=$(readlink -f "$b/device"); s=""
+	while [ "$d" != / ] && [ -n "$d" ]; do [ -f "$d/speed" ] && { s=$(cat "$d/speed"); break; }; d=${d%/*}; done
+	[ -n "$s" ] && [ "$s" -lt "$usbmin" ] && bad "USB link ${s} Mb/s on ${b##*/} (expected $usbmin): cable/port/hub?"
+	if command -v smartctl >/dev/null; then
+		smartctl -H -d sat "/dev/${b##*/}" >/tmp/.smart 2>&1; r=$?
+		# bit 3 = disk failing, bit 4 = prefail attribute at/below threshold
+		[ $((r & 24)) -ne 0 ] && bad "SMART warning on ${b##*/}: $(grep -i 'result\|status' /tmp/.smart | head -1)"
+	fi
+done
+
+config_get_bool snap snapshot enabled 0
+if [ "$snap" = 1 ]; then
+	config_get dest snapshot dest /mnt/data/snapshots
+	last=$(cat "$dest/.last-ok" 2>/dev/null || echo 0)
+	age=$(( ($(date +%s) - last) / 3600 ))
+	[ "$age" -gt "$maxage" ] && bad "snapshot late: last good one ${age} h ago"
+fi
+
+st=/tmp/.nas-oom; n=$(dmesg | grep -c 'invoked oom-killer'); o=$(cat $st 2>/dev/null || echo 0)
+[ "$n" -gt "$o" ] && bad "out of memory: $((n-o)) program(s) killed since last check ($(dmesg | sed -n 's/.*Killed process [0-9]* (\([^)]*\)).*/\1/p' | tail -3 | tr '\n' ' '))"
+echo "$n" > $st
+
+for svc in opencloud imagor syncthing samba4; do
+	[ -x /etc/init.d/$svc ] || continue
+	/etc/init.d/$svc enabled || continue
+	case $svc in
+		opencloud) [ "$(uci -q get opencloud.opencloud.enabled)" = 1 ] || continue; p=opencloud ;;
+		imagor) [ "$(uci -q get imagor.imagor.enabled)" = 1 ] || continue; p=imagor ;;
+		syncthing) [ "$(uci -q get syncthing.syncthing.enabled)" = 1 ] || continue; p=syncthing ;;
+		samba4) p=smbd ;;
+	esac
+	pidof $p >/dev/null || bad "$svc is not running"
+done
+[ "$1" = -v ] && echo "nas-health: $problems problem(s)"
+exit 0

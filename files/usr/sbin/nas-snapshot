@@ -1,0 +1,39 @@
+#!/bin/sh
+# nas-snapshot: one dated, hard-linked copy of each `list src` folder (unchanged files share disk space with the
+# previous night), extended attributes kept (D105: OpenCloud's metadata), then old copies pruned:
+# keep the newest <daily> copies plus the newest copy of each of the last <weekly> weeks before them.
+# Readable without OpenCloud: plain folders. Restore = copy back out (never into OpenCloud's folder while it runs).
+. /lib/functions.sh
+config_load nas
+config_get_bool en snapshot enabled 0; [ "$en" = 1 ] || { [ "$1" = -f ] || exit 0; }
+config_get dest snapshot dest /mnt/data/snapshots
+config_get daily snapshot daily 14
+config_get weekly snapshot weekly 8
+srcs=""; add() { srcs="$srcs $1"; }; config_list_foreach snapshot src add
+[ -n "$srcs" ] || { nas-alert "snapshot: no folders configured"; exit 1; }
+top=${dest%/*}; grep -q " $top " /proc/mounts || { nas-alert "snapshot FAILED: $top not mounted"; exit 1; }
+mkdir -p "$dest" || { nas-alert "snapshot FAILED: cannot create $dest"; exit 1; }
+today=$(date +%F); new="$dest/$today"; tmp="$dest/.inprogress-$today"
+prev=$(ls -1d "$dest"/20??-??-?? 2>/dev/null | grep -v "/$today\$" | sort | tail -1)
+rm -rf "$tmp"; mkdir -p "$tmp"
+rc=0
+for s in $srcs; do
+	[ -d "$s" ] || { nas-alert "snapshot: source $s missing"; rc=1; continue; }
+	n=$(echo "${s#/}" | tr / _)
+	link=""; [ -n "$prev" ] && [ -d "$prev/$n" ] && link="--link-dest=$prev/$n"
+	rsync -aHX --numeric-ids --delete $link "$s/" "$tmp/$n/" 2>>"$dest/.errors-$today" || rc=$?
+done
+if [ "$rc" != 0 ]; then
+	nas-alert "snapshot FAILED (rsync $rc), see $dest/.errors-$today"; exit 1
+fi
+rm -rf "$new"; mv "$tmp" "$new"; rm -f "$dest/.errors-$today"
+date +%s > "$dest/.last-ok"
+# prune
+i=0; weeks=""; nweeks=0
+for d in $(ls -1d "$dest"/20??-??-?? 2>/dev/null | sort -r); do
+	i=$((i+1)); [ $i -le "$daily" ] && continue
+	w=$(date -d "${d##*/}" +%G-%V 2>/dev/null)
+	case " $weeks " in *" $w "*) rm -rf "$d"; continue ;; esac
+	if [ $nweeks -lt "$weekly" ]; then weeks="$weeks $w"; nweeks=$((nweeks+1)); else rm -rf "$d"; fi
+done
+logger -t nas-snapshot "ok: $new ($(ls -1d "$dest"/20??-??-?? | wc -l) copies kept)"

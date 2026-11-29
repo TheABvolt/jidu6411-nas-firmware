@@ -1,0 +1,28 @@
+#!/bin/sh
+# First boot: a wired NAS that is safe on any home LAN. It takes an address from the LAN's router and never hands
+# any out, so plugging it into a house network can't disturb other devices. Nothing personal here: per-house
+# settings (key, MACs, drive, share) come from a settings archive restored by `sysupgrade -f` (see README).
+uci set system.@system[0].hostname='nas'
+uci set network.lan.proto='dhcp'
+uci -q delete network.lan.ipaddr
+uci -q delete network.lan.netmask
+uci -q delete network.lan.ip6assign
+uci set dhcp.lan.ignore='1'
+uci set dhcp.lan.dhcpv4='disabled'
+uci set dhcp.lan.dhcpv6='disabled'
+uci set dhcp.lan.ra='disabled'
+for i in wan wan6; do uci -q get network.$i >/dev/null && uci set network.$i.auto='0'; done
+uci commit system; uci commit network; uci commit dhcp
+# never auto-mount unknown drives
+uci -q get fstab.@global[0] >/dev/null || { touch /etc/config/fstab; uci add fstab global >/dev/null; }
+uci set fstab.@global[0].anon_mount='0'
+uci commit fstab
+# Samba: LAN only, no shares until the settings archive adds them
+uci set samba4.@samba[0].interface='lan'
+while uci -q delete samba4.@sambashare[0]; do :; done
+uci commit samba4
+# OpenCloud runs as its own user (program and data on the data drive, off until nas-opencloud-install)
+grep -q '^opencloud:' /etc/group || echo 'opencloud:x:497:' >> /etc/group
+grep -q '^opencloud:' /etc/passwd || echo 'opencloud:x:497:497:opencloud:/var/run/opencloud:/bin/false' >> /etc/passwd
+grep -q '^opencloud:' /etc/shadow || echo 'opencloud:*:0:0:99999:7:::' >> /etc/shadow
+exit 0

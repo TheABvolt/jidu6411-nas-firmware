@@ -1,0 +1,7 @@
+#!/bin/sh
+# nas-alert "<text>": one admin alert (ntfy and/or file from /etc/config/nas), always also to the system log
+msg="$(uci -q get nas.nas.name || hostname): $*"
+logger -t nas-alert "$msg"
+f=$(uci -q get nas.nas.alert_file); [ -n "$f" ] && echo "$(date '+%Y-%m-%dT%H:%M:%S%z')	$msg" >> "$f"
+u=$(uci -q get nas.nas.ntfy_url); [ -n "$u" ] && uclient-fetch -q -O /dev/null --post-data="$msg" "$u"
+exit 0

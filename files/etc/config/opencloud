@@ -1,0 +1,6 @@
+# OpenCloud (family cloud). The program lives on the data drive, not in flash; nas-opencloud-install fetches it.
+config opencloud 'opencloud'
+	option enabled '0'
+	option base '/mnt/data/opencloud'
+	option bin '/mnt/data/apps/opencloud/opencloud'
+	option user 'opencloud'

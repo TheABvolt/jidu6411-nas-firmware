@@ -1,0 +1,15 @@
+
+/* NAS build (no Wi-Fi): give back the 43 MB Q6/WCSS firmware carve-out. Same as the SoC default since
+ * openwrt 0411-arm64-dts-qcom-ipq9574-disable-wcss-reservation-by-default; boards without the radio
+ * (e.g. Linksys LN6001) run this way. */
+&q6_region {
+	status = "disabled";
+};
+
+&q6v5_wcss {
+	status = "disabled";
+};
+
+&wifi0 {
+	status = "disabled";
+};

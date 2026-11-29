@@ -1,0 +1,37 @@
+#!/bin/sh
+# nas-opencloud-install <version>   e.g. 9.2.0
+# Downloads OpenCloud's official linux-arm64 program onto the data drive (checks its sha256), points the
+# 'opencloud' link at it and, on first install, creates the config, asking for the admin password.
+# Upgrade = run again with the new version; the old file stays for rollback (relink + restart).
+set -e
+v=$1; [ -n "$v" ] || { echo "usage: $0 <version>"; exit 1; }
+base=$(uci -q get opencloud.opencloud.base || echo /mnt/data/opencloud)
+bin=$(uci -q get opencloud.opencloud.bin || echo /mnt/data/apps/opencloud/opencloud)
+user=$(uci -q get opencloud.opencloud.user || echo opencloud)
+dir=$(dirname "$bin"); f="opencloud-$v-linux-arm64"
+url="https://github.com/opencloud-eu/opencloud/releases/download/v$v"
+mountpoint -q "$(dirname "$dir")" 2>/dev/null || grep -q " ${base%/*} " /proc/mounts || { echo "data drive not mounted at ${base%/*}"; exit 1; }
+mkdir -p "$dir"
+if [ ! -x "$dir/$f" ]; then
+	uclient-fetch -q -O "$dir/$f.part" "$url/$f"
+	uclient-fetch -q -O "$dir/$f.sha256" "$url/$f.sha256"
+	want=$(cut -d' ' -f1 "$dir/$f.sha256"); got=$(sha256sum "$dir/$f.part" | cut -d' ' -f1)
+	[ "$want" = "$got" ] || { rm -f "$dir/$f.part"; echo "sha256 mismatch: $got != $want"; exit 1; }
+	mv "$dir/$f.part" "$dir/$f"; chmod 755 "$dir/$f"
+	echo "downloaded $f (sha256 $got)"
+fi
+ln -sfn "$f" "$bin"
+"$bin" version 2>/dev/null | head -3 || true
+mkdir -p "$base/data" "$base/config"
+chown -R "$user:$user" "$base"
+if [ ! -f "$base/config/opencloud.yaml" ]; then
+	printf 'New OpenCloud admin password (user "admin"): '; stty -echo 2>/dev/null; read -r pw; stty echo 2>/dev/null; echo
+	[ -n "$pw" ] || { echo "empty password, stopped"; exit 1; }
+	ADMIN_PASSWORD="$pw" OC_CONFIG_DIR="$base/config" OC_BASE_DATA_PATH="$base/data" "$bin" init --insecure true -q
+	unset pw
+	chown -R "$user:$user" "$base"; chmod 600 "$base/config/opencloud.yaml"
+	echo "config created in $base/config"
+fi
+uci set opencloud.opencloud.enabled=1; uci commit opencloud
+/etc/init.d/opencloud enable; /etc/init.d/opencloud restart
+echo "started; web: $(grep -h '^OC_URL=' /etc/opencloud/site.env 2>/dev/null | cut -d= -f2-)"

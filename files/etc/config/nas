@@ -1,0 +1,18 @@
+# NAS jobs. Per-house values (alert topic, which folders, schedules) come from the settings archive.
+config nas 'nas'
+	option name 'nas'
+	# where alerts go: an ntfy URL (real box) and/or a file (twin, tests)
+	option ntfy_url ''
+	option alert_file ''
+
+config snapshot 'snapshot'
+	option enabled '0'
+	option dest '/mnt/data/snapshots'
+	option daily '14'
+	option weekly '8'
+
+config health 'health'
+	option enabled '0'
+	option full_pct '90'
+	option usb_min '5000'
+	option snapshot_max_age_h '36'

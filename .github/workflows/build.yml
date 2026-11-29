@@ -1,0 +1,90 @@
+name: build
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  OPENWRT_SHA: 727ed7916a1df588a5a325119e837fec5483c062   # PR #26498 head = main f76496253d (26 Nov) + 1 commit
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [jidu6411, twin]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: kit }
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af >/dev/null || true
+          df -h /
+      - name: Build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git \
+            libncurses-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev file wget zstd meson ninja-build
+      - name: Source (pinned)
+        run: |
+          git init openwrt && cd openwrt
+          git remote add origin https://github.com/openwrt/openwrt.git
+          git fetch --depth 1 origin "$OPENWRT_SHA" || git fetch --depth 1 origin pull/26498/head
+          test "$(git rev-parse FETCH_HEAD)" = "$OPENWRT_SHA"
+          git checkout -q "$OPENWRT_SHA"
+          git log -1 --format='%H %cI %s'
+          # our feed first, so its vips (HEIF + WebP on) replaces the packages feed's
+          { echo "src-link nas $GITHUB_WORKSPACE/kit/feed"; cat ../kit/feeds.conf; } > feeds.conf
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a -p nas
+          ./scripts/feeds install -a
+          test "$(readlink -f package/feeds/nas/vips)" = "$(readlink -f feeds/nas/libs/vips)"
+          cp -a ../kit/files files
+          cat ../kit/seed-${{ matrix.image }}.config ../kit/nas-packages.config > .config
+          make defconfig
+          echo "--- Wi-Fi packages left:"; grep -E '^CONFIG_PACKAGE_(wpad|kmod-ath11k|ath11k-firmware|ipq-wifi)' .config || echo none
+          for p in imagor vips libheif libde265 syncthing samba4-server rsync smartmontools zram-swap; do
+            grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "missing $p"; exit 1; }
+          done
+          grep -q '^CONFIG_RSYNC_xattr=y' .config
+          cp .config ../config-${{ matrix.image }}.txt
+      - name: 6411 device tree (no Wi-Fi carve-out)
+        if: matrix.image == 'jidu6411'
+        run: |
+          cat kit/patches/jidu6411-no-wifi.dts.append >> openwrt/target/linux/qualcommbe/dts/ipq9554-jiorouter-ax6000-jidu6411.dts
+          tail -20 openwrt/target/linux/qualcommbe/dts/ipq9554-jiorouter-ax6000-jidu6411.dts
+      - name: Package signing key (fixed, so the module store on the NAS verifies)
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+        run: |
+          cd openwrt
+          test -n "$APK_SIGN_KEY" || { echo "secret APK_SIGN_KEY missing"; exit 1; }
+          printf '%s\n' "$APK_SIGN_KEY" > private-key.pem && chmod 600 private-key.pem
+          openssl ec -in private-key.pem -pubout > public-key.pem 2>/dev/null
+          cp public-key.pem ../public-key.pem; sha256sum public-key.pem
+      - name: Download sources
+        run: cd openwrt && make download -j8
+      - name: Build
+        run: cd openwrt && (make -j$(nproc) || make -j1 V=s)
+      - name: Checksums
+        run: |
+          cd openwrt/bin/targets/*/*
+          tar -C packages -cf ../../../../kmods-${{ matrix.image }}.tar . && rm -rf packages
+          cd - >/dev/null
+          tar -C openwrt/bin/packages -cf nas-feed-${{ matrix.image }}.tar .
+          cd openwrt/bin/targets/*/*
+          sha256sum * | tee ../../../../sha256sums-${{ matrix.image }}.txt
+      - name: Remove the key
+        if: always()
+        run: rm -f openwrt/private-key.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.image }}
+          path: |
+            openwrt/bin/targets/*/*/*
+            config-${{ matrix.image }}.txt
+            sha256sums-${{ matrix.image }}.txt
+            kmods-${{ matrix.image }}.tar
+            nas-feed-${{ matrix.image }}.tar
+            public-key.pem
+          retention-days: 30
