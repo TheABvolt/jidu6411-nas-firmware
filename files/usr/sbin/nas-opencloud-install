@@ -1,16 +1,18 @@
 #!/bin/sh
 # nas-opencloud-install <version>   e.g. 9.2.0
-# Downloads OpenCloud's official linux-arm64 program onto the data drive (checks its sha256), points the
+# Downloads OpenCloud's official linux-arm64 program onto the server partition (checks its sha256), points the
 # 'opencloud' link at it and, on first install, creates the config, asking for the admin password.
 # Upgrade = run again with the new version; the old file stays for rollback (relink + restart).
 set -e
 v=$1; [ -n "$v" ] || { echo "usage: $0 <version>"; exit 1; }
-base=$(uci -q get opencloud.opencloud.base || echo /mnt/data/opencloud)
-bin=$(uci -q get opencloud.opencloud.bin || echo /mnt/data/apps/opencloud/opencloud)
+base=$(uci -q get opencloud.opencloud.base || echo /mnt/files/opencloud)
+bin=$(uci -q get opencloud.opencloud.bin || echo /mnt/server/apps/opencloud/opencloud)
 user=$(uci -q get opencloud.opencloud.user || echo opencloud)
 dir=$(dirname "$bin"); f="opencloud-$v-linux-arm64"
 url="https://github.com/opencloud-eu/opencloud/releases/download/v$v"
-mountpoint -q "$(dirname "$dir")" 2>/dev/null || grep -q " ${base%/*} " /proc/mounts || { echo "data drive not mounted at ${base%/*}"; exit 1; }
+for m in $(echo "$bin" | cut -d/ -f1-3) $(echo "$base" | cut -d/ -f1-3); do
+	grep -q " $m " /proc/mounts || { echo "drive not mounted at $m"; exit 1; }
+done
 mkdir -p "$dir"
 if [ ! -x "$dir/$f" ]; then
 	uclient-fetch -q -O "$dir/$f.part" "$url/$f"

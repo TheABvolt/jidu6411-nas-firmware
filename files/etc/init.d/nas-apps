@@ -1,22 +1,27 @@
 #!/bin/sh /etc/rc.common
-# Starts the apps that keep data on the data drive only once that drive is mounted, so nothing ever writes
-# into flash by mistake. Apps listed in /etc/config/nas (list app) are left disabled in rc.d; this starts them.
+# Starts the apps that keep programs/data on the drive only once both partitions are mounted, so nothing ever
+# writes into flash by mistake. Apps listed in /etc/config/nas (list app) are left disabled in rc.d; this starts them.
+#   server_mount: programs + app settings (apps/, syncthing/)   files_mount: all data (files/, opencloud/, syncthing/, snapshots/)
 START=99
 STOP=05
 
-apps() { . /lib/functions.sh; config_load nas; config_get mnt nas data_mount /mnt/data; A=""; f() { A="$A $1"; }; config_list_foreach nas app f; }
+apps() {
+	. /lib/functions.sh; config_load nas
+	config_get srv nas server_mount /mnt/server; config_get fil nas files_mount /mnt/files
+	A=""; f() { A="$A $1"; }; config_list_foreach nas app f
+}
 
 start() {
 	apps; [ -n "$A" ] || return 0
 	( i=0
-	  while ! grep -q " $mnt " /proc/mounts; do
-		i=$((i+1)); [ $i -gt 120 ] && { nas-alert "data drive $mnt not mounted after 4 min: apps not started"; exit 0; }
+	  while ! grep -q " $srv " /proc/mounts || ! grep -q " $fil " /proc/mounts; do
+		i=$((i+1)); [ $i -gt 120 ] && { nas-alert "drive not mounted after 4 min ($srv, $fil): apps not started"; exit 0; }
 		sleep 2
 	  done
-	  for d in apps opencloud syncthing files snapshots; do mkdir -p "$mnt/$d"; done
-	  id syncthing >/dev/null 2>&1 && chown syncthing:syncthing "$mnt/syncthing"
-	  id opencloud >/dev/null 2>&1 && chown opencloud:opencloud "$mnt/opencloud"
-	  id nas >/dev/null 2>&1 && chown nas:nas "$mnt/files"
+	  mkdir -p "$srv/apps" "$srv/syncthing" "$fil/files" "$fil/opencloud" "$fil/syncthing" "$fil/snapshots"
+	  id syncthing >/dev/null 2>&1 && chown syncthing:syncthing "$srv/syncthing" "$fil/syncthing"
+	  id opencloud >/dev/null 2>&1 && chown opencloud:opencloud "$fil/opencloud"
+	  id nas >/dev/null 2>&1 && chown nas:nas "$fil/files"
 	  for a in $A; do /etc/init.d/$a start; done
 	  logger -t nas-apps "started:$A" ) &
 }

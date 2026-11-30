@@ -6,7 +6,7 @@
 . /lib/functions.sh
 config_load nas
 config_get_bool en snapshot enabled 0; [ "$en" = 1 ] || { [ "$1" = -f ] || exit 0; }
-config_get dest snapshot dest /mnt/data/snapshots
+config_get dest snapshot dest /mnt/files/snapshots
 config_get daily snapshot daily 14
 config_get weekly snapshot weekly 8
 srcs=""; add() { srcs="$srcs $1"; }; config_list_foreach snapshot src add

@@ -4,12 +4,14 @@ config nas 'nas'
 	# where alerts go: an ntfy URL (real box) and/or a file (twin, tests)
 	option ntfy_url ''
 	option alert_file ''
-	# apps whose data is on the data drive: started by /etc/init.d/nas-apps once it is mounted
-	option data_mount '/mnt/data'
+	# two ext4 partitions: programs + app settings (small), and all data. Apps in `list app` are started by
+	# /etc/init.d/nas-apps only once both are mounted, so nothing writes into flash.
+	option server_mount '/mnt/server'
+	option files_mount '/mnt/files'
 
 config snapshot 'snapshot'
 	option enabled '0'
-	option dest '/mnt/data/snapshots'
+	option dest '/mnt/files/snapshots'
 	option daily '14'
 	option weekly '8'
 

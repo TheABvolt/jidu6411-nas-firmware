@@ -48,7 +48,7 @@ jobs:
           cat ../kit/seed-${{ matrix.image }}.config ../kit/nas-packages.config > .config
           make defconfig
           echo "--- Wi-Fi packages left:"; grep -E '^CONFIG_PACKAGE_(wpad|kmod-ath11k|ath11k-firmware|ipq-wifi)' .config || echo none
-          for p in imagor vips libheif libde265 syncthing samba4-server rsync smartmontools zram-swap; do
+          for p in imagor vips libheif libde265 syncthing samba4-server rsync smartmontools zram-swap sfdisk sgdisk resize2fs blockdev e2fsprogs; do
             grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "missing $p"; exit 1; }
           done
           grep -q '^CONFIG_RSYNC_xattr=y' .config

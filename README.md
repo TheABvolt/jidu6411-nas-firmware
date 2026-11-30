@@ -18,11 +18,16 @@ a family cloud (OpenCloud + imagor thumbnails), Syncthing, nightly hard-linked s
   topic, schedules) are packed on the owner's computer and restored with the flash:
   `sysupgrade -f /tmp/settings.tgz /tmp/<image>`.
 
+## Drive layout the apps expect
+Two ext4 partitions, mounted by the settings: `/mnt/server` (programs and app settings, small) and
+`/mnt/files` (everything else: the Samba share, OpenCloud's data, Syncthing folders, snapshots).
+`/etc/init.d/nas-apps` starts the apps only once both are mounted.
+
 ## Apps on the box
 | App | Where | Off until |
 |---|---|---|
 | Samba (+ avahi, wsdd2) | image | shares added by the settings |
-| OpenCloud | official `linux-arm64` binary on the data drive (`nas-opencloud-install <version>`, sha256 checked; needs `/lib/ld-linux-aarch64.so.1` → musl, shipped) | `nas-opencloud-install` |
+| OpenCloud | official `linux-arm64` binary on the server partition (`nas-opencloud-install <version>`, sha256 checked; needs `/lib/ld-linux-aarch64.so.1` → musl, shipped) | `nas-opencloud-install` |
 | imagor | image (our feed), 127.0.0.1:8000 only | `uci set imagor.imagor.enabled=1` |
 | Syncthing | image | the settings |
 | `nas-snapshot`, `nas-health`, `nas-alert` | image, `/etc/config/nas` | the settings |

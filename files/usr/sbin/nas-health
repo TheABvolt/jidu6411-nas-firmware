@@ -12,7 +12,7 @@ problems=0; bad() { nas-alert "$*"; problems=$((problems+1)); }
 chk_drive() { grep -q " $1 " /proc/mounts || bad "drive missing: $1 not mounted"; }
 config_list_foreach health drive chk_drive
 
-for m in $(awk '$1 ~ /^\/dev\/sd/ {print $2}' /proc/mounts); do
+for m in $(awk '$1 ~ /^\/dev\/(sd|vd)/ {print $2}' /proc/mounts); do
 	p=$(df -P "$m" | awk 'NR==2 {sub("%","",$5); print $5}')
 	[ -n "$p" ] && [ "$p" -ge "$full" ] && bad "disk ${p}% full: $m"
 done
@@ -31,7 +31,7 @@ done
 
 config_get_bool snap snapshot enabled 0
 if [ "$snap" = 1 ]; then
-	config_get dest snapshot dest /mnt/data/snapshots
+	config_get dest snapshot dest /mnt/files/snapshots
 	last=$(cat "$dest/.last-ok" 2>/dev/null || echo 0)
 	age=$(( ($(date +%s) - last) / 3600 ))
 	[ "$age" -gt "$maxage" ] && bad "snapshot late: last good one ${age} h ago"
