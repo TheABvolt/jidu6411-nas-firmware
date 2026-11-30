@@ -1,5 +1,10 @@
 name: build
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      images:
+        description: 'JSON list of images to build'
+        default: '["jidu6411","twin"]'
 permissions:
   contents: read
 env:
@@ -9,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [jidu6411, twin]
+        image: ${{ fromJSON(inputs.images) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     steps:
