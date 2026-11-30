@@ -74,11 +74,11 @@ jobs:
       - name: Checksums
         run: |
           cd openwrt/bin/targets/*/*
-          tar -C packages -cf ../../../../kmods-${{ matrix.image }}.tar . && rm -rf packages
+          tar -C packages -cf "$GITHUB_WORKSPACE"/kmods-${{ matrix.image }}.tar . && rm -rf packages
           cd - >/dev/null
           tar -C openwrt/bin/packages -cf nas-feed-${{ matrix.image }}.tar .
           cd openwrt/bin/targets/*/*
-          sha256sum * | tee ../../../../sha256sums-${{ matrix.image }}.txt
+          sha256sum * | tee "$GITHUB_WORKSPACE"/sha256sums-${{ matrix.image }}.txt
       - name: Remove the key
         if: always()
         run: rm -f openwrt/private-key.pem
