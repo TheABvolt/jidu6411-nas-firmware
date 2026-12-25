@@ -11,6 +11,9 @@ uci set dhcp.lan.ignore='1'
 uci set dhcp.lan.dhcpv4='disabled'
 uci set dhcp.lan.dhcpv6='disabled'
 uci set dhcp.lan.ra='disabled'
+# a client, not the LAN's DNS: ask the router for .lan names too (OpenCloud verifies logins via its own https://<name>.lan)
+uci -q delete dhcp.@dnsmasq[0].local
+uci add_list dhcp.@dnsmasq[0].rebind_domain='lan'
 for i in wan wan6; do uci -q get network.$i >/dev/null && uci set network.$i.auto='0'; done
 uci commit system; uci commit network; uci commit dhcp
 # never auto-mount unknown drives

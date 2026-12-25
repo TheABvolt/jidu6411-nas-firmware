@@ -1,0 +1,29 @@
+# New certificate from OpenWrt's acme service (issued or renewed) → OpenCloud. Set up by nas-cert.
+# A function, because hotplug-call sources this file. A staging (practice) certificate is checked but never installed.
+nas_opencloud_cert() {
+	case "${ACTION:-}" in issued|renewed) ;; *) return 0 ;; esac
+	local name=${main_domain:-} src=/etc/ssl/acme dst=/etc/opencloud/tls site=/etc/opencloud/site.env
+	local home=${state_dir:-/etc/acme}/${name}_ecc crt key
+	[ -n "$name" ] && [ "$name" = "$(uci -q get nas.cert.name)" ] || return 0
+	# on first issue the links in /etc/ssl/acme exist; on renewal read the same files
+	crt=$src/$name.fullchain.crt; key=$src/$name.key
+	[ -s "$crt" ] || { crt=$home/fullchain.cer; key=$home/$name.key; }
+	if ! openssl x509 -in "$crt" -noout -checkend 86400 >/dev/null 2>&1 ||
+	   [ "$(openssl x509 -in "$crt" -noout -pubkey 2>/dev/null)" != "$(openssl pkey -in "$key" -pubout 2>/dev/null)" ]; then
+		nas-alert "new certificate for $name is unusable, kept the old one"; return 0
+	fi
+	if openssl x509 -in "$crt" -noout -issuer | grep -qi staging; then
+		logger -t nas-cert "practice certificate for $name is fine; not installed"; return 0
+	fi
+	mkdir -p "$dst"; ( umask 077; cp "$crt" "$dst/cert.pem.new"; cp "$key" "$dst/key.pem.new" ) || return 0
+	chown -R opencloud:opencloud "$dst"; chmod 700 "$dst"
+	mv "$dst/key.pem.new" "$dst/key.pem"; mv "$dst/cert.pem.new" "$dst/cert.pem"
+	if ! grep -qx "OC_URL=https://$name:9200" "$site" 2>/dev/null; then
+		cp "$site" "$site.bak-$(date +%Y%m%d-%H%M%S)"
+		sed -i '/^OC_URL=/d;/^PROXY_TRANSPORT_TLS_/d' "$site"
+		printf 'OC_URL=https://%s:9200\nPROXY_TRANSPORT_TLS_CERT=%s/cert.pem\nPROXY_TRANSPORT_TLS_KEY=%s/key.pem\n' "$name" "$dst" "$dst" >> "$site"
+	fi
+	/etc/init.d/opencloud restart
+	logger -t nas-cert "certificate for $name installed, OpenCloud restarted"
+}
+nas_opencloud_cert

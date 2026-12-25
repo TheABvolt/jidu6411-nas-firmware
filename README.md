@@ -30,4 +30,6 @@ Two ext4 partitions, mounted by the settings: `/mnt/server` (programs and app se
 | OpenCloud | official `linux-arm64` binary on the server partition (`nas-opencloud-install <version>`, sha256 checked; needs `/lib/ld-linux-aarch64.so.1` → musl, shipped) | `nas-opencloud-install` |
 | imagor | image (our feed), 127.0.0.1:8000 only | `uci set imagor.imagor.enabled=1` |
 | Syncthing | image | the settings |
+| Trusted certificate that renews itself | image (OpenWrt's `acme`), Let's Encrypt through DuckDNS, handed to OpenCloud by `hotplug.d/acme/50-nas-opencloud` | `nas-cert <name>.duckdns.org`, with a DuckDNS token in `/root/duckdns-token` |
+| `nas-opencloud-password <user>` | image; sets a new OpenCloud password at the keyboard (about a minute off) | run by hand |
 | `nas-snapshot`, `nas-health`, `nas-alert` | image, `/etc/config/nas` | the settings |

@@ -1,0 +1,41 @@
+#!/bin/sh
+# nas-cert <name>.duckdns.org [staging]
+# Gets a Let's Encrypt certificate through DuckDNS (token in /root/duckdns-token) and hands it to OpenCloud
+# (hotplug.d/acme/50-nas-opencloud), which then answers at https://<name>:9200. Renewal: OpenWrt's acme service,
+# nightly. "staging" = practice run against Let's Encrypt's test server; changes nothing in OpenCloud.
+# Undo: put back /etc/opencloud/site.env.bak-*, uci delete nas.cert, uci delete acme.nas, commit, restart opencloud.
+set -eu
+name=${1:-}; staging=0; [ "${2:-}" = staging ] && staging=1
+echo "$name" | grep -qE '^[a-z0-9-]+\.duckdns\.org$' || { echo "usage: $0 <name>.duckdns.org [staging]"; exit 1; }
+tok=$(tr -d '\r\n \t' < /root/duckdns-token) || exit 1
+echo "$tok" | grep -qE '^[0-9a-f-]{36}$' || { echo "/root/duckdns-token doesn't hold a DuckDNS token"; exit 1; }
+[ -x /usr/lib/acme/client/acme.sh ] && [ -f /usr/lib/acme/client/dnsapi/dns_duckdns.sh ] || { echo "first: apk add acme-acmesh acme-acmesh-dnsapi"; exit 1; }
+ip=$(uci -q get nas.cert.ip || ip -4 -o addr show br-lan | awk '{sub("/.*","",$4); print $4; exit}')
+
+# this box must find itself by the new name (OpenCloud checks every login that way), whatever the router says
+uci -q get dhcp.nas_cert >/dev/null || uci set dhcp.nas_cert=domain
+uci set dhcp.nas_cert.name="$name"; uci set dhcp.nas_cert.ip="$ip"; uci commit dhcp; /etc/init.d/dnsmasq restart
+
+for s in example_wildcard example_subdomain; do uci -q delete "acme.$s" || true; done
+uci set acme.@acme[0].account_email="nas@$name"
+uci -q delete acme.nas || true
+uci set acme.nas=cert
+uci set acme.nas.enabled=1
+uci set acme.nas.staging="$staging"
+uci add_list acme.nas.domains="$name"
+uci set acme.nas.validation_method=dns
+uci set acme.nas.dns=dns_duckdns
+uci set acme.nas.days=25          # certificates last 64 days (45 from 2028)
+uci set acme.nas.key_type=ec384   # acme.sh 3.1.8 refuses ec-256 without --force, and still exits 0
+uci add_list acme.nas.credentials="DuckDNS_Token=$tok"
+uci commit acme; chmod 600 /etc/config/acme
+uci set nas.cert=cert; uci set nas.cert.name="$name"; uci set nas.cert.min_days=14; uci commit nas
+/etc/init.d/acme enable
+mark=/tmp/.nas-cert-start; touch "$mark"
+/etc/init.d/acme renew >/dev/null
+echo "asked Let's Encrypt for $name (staging=$staging), waiting up to 3 min"
+# acme's own exit code can't be trusted (see key_type above): only a new certificate counts
+f=/etc/acme/${name}_ecc/fullchain.cer; n=0
+until [ "$f" -nt "$mark" ] || [ $n -ge 180 ]; do sleep 2; n=$((n+2)); done
+[ "$f" -nt "$mark" ] || { echo "FAILED: no new certificate. Look: logread -e acme"; exit 1; }
+sleep 3; openssl x509 -in "$f" -noout -issuer -enddate; logread -e nas-cert | tail -1

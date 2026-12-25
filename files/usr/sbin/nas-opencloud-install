@@ -27,7 +27,7 @@ ln -sfn "$f" "$bin"
 mkdir -p "$base/data" "$base/config"
 chown -R "$user:$user" "$base"
 if [ ! -f "$base/config/opencloud.yaml" ]; then
-	printf 'New OpenCloud admin password (user "admin"): '; stty -echo 2>/dev/null; read -r pw; stty echo 2>/dev/null; echo
+	printf 'New OpenCloud admin password (user "admin"): '; stty -echo 2>/dev/null || true; read -r pw; stty echo 2>/dev/null || true; echo   # no tty (piped) is fine
 	[ -n "$pw" ] || { echo "empty password, stopped"; exit 1; }
 	ADMIN_PASSWORD="$pw" OC_CONFIG_DIR="$base/config" OC_BASE_DATA_PATH="$base/data" "$bin" init --insecure true -q
 	unset pw

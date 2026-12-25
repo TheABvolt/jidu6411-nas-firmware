@@ -32,7 +32,7 @@ done
 config_get_bool snap snapshot enabled 0
 if [ "$snap" = 1 ]; then
 	config_get dest snapshot dest /mnt/files/snapshots
-	last=$(cat "$dest/.last-ok" 2>/dev/null || echo 0)
+	last=$(cat "$dest/.last-ok" 2>/dev/null || date -r "$dest" +%s 2>/dev/null || echo 0)   # none yet: count from install
 	age=$(( ($(date +%s) - last) / 3600 ))
 	[ "$age" -gt "$maxage" ] && bad "snapshot late: last good one ${age} h ago"
 fi
@@ -50,5 +50,15 @@ for svc in opencloud imagor syncthing samba4; do
 	esac
 	pidof $p >/dev/null || bad "$svc is not running"
 done
+# the certificate visitors really get (renewal runs every 25 days, so min_days left = it's stuck)
+cname=$(uci -q get nas.cert.name)
+if [ -n "$cname" ] && grep -q "^OC_URL=https://$cname:" /etc/opencloud/site.env 2>/dev/null; then
+	days=$(uci -q get nas.cert.min_days || echo 14)
+	c=$(openssl s_client -connect 127.0.0.1:9200 -servername "$cname" </dev/null 2>/dev/null | openssl x509 2>/dev/null)
+	if [ -z "$c" ]; then bad "couldn't read OpenCloud's certificate"
+	elif ! echo "$c" | openssl x509 -noout -checkend $((days*86400)) >/dev/null; then
+		bad "OpenCloud's certificate isn't renewing: valid until $(echo "$c" | openssl x509 -noout -enddate | cut -d= -f2)"
+	fi
+fi
 [ "$1" = -v ] && echo "nas-health: $problems problem(s)"
 exit 0

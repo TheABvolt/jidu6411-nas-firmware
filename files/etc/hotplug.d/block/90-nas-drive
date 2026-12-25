@@ -1,0 +1,36 @@
+#!/bin/sh
+# The NAS drive coming and going (30 Nov 2026: the enclosure's own power button cut it off mid-write).
+#   gone: alert at once, stop the apps so nothing writes into the empty mount points on flash
+#   back: alert, point hd-idle at its new name (sda can come back as sdb; there is no /dev/disk/by-id), restart apps
+# Runs after 10-mount, which mounts the partitions from fstab. hotplug-call sources this file: no top-level exit.
+nas_drive() {
+case "$DEVNAME" in sd*|vd*) ;; *) return 0 ;; esac
+[ "$DEVTYPE" = disk ] || return 0
+srv=$(uci -q get nas.nas.server_mount || echo /mnt/server); fil=$(uci -q get nas.nas.files_mount || echo /mnt/files)
+
+case "$ACTION" in
+remove)
+	# only our drive: were its partitions the ones mounted on the NAS mount points?
+	grep -qE "^/dev/${DEVNAME}[0-9]+ ($srv|$fil) " /proc/mounts || [ "$(uci -q get hd-idle.@hd-idle[0].disk)" = "$DEVNAME" ] || return 0
+	( /etc/init.d/nas-apps stop; /etc/init.d/samba4 stop
+	  for m in $fil $srv; do umount -l $m 2>/dev/null; done
+	  nas-alert "drive disconnected ($DEVNAME): apps stopped. Check the drive's power/cable; they restart by themselves when it's back." ) &
+	;;
+add)
+	( i=0
+	  while ! grep -q " $srv " /proc/mounts || ! grep -q " $fil " /proc/mounts; do
+		i=$((i+1)); [ $i -gt 60 ] && exit 0      # not our drive, or not mountable: nas-apps/nas-health report that
+		sleep 2
+	  done
+	  grep -qE "^/dev/${DEVNAME}[0-9]+ $fil " /proc/mounts || exit 0
+	  if [ "$(uci -q get hd-idle.@hd-idle[0].disk)" != "$DEVNAME" ]; then
+		uci set hd-idle.@hd-idle[0].disk="$DEVNAME"; uci commit hd-idle
+	  fi
+	  /etc/init.d/hd-idle restart 2>/dev/null
+	  [ "$(cut -d. -f1 /proc/uptime)" -lt 300 ] && exit 0   # boot: nas-apps starts everything itself, no alert
+	  /etc/init.d/samba4 restart; /etc/init.d/nas-apps restart
+	  nas-alert "drive back ($DEVNAME): apps restarted" ) &
+	;;
+esac
+}
+nas_drive
